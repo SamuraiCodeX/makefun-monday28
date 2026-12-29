@@ -1,33 +1,80 @@
-// monday28 (revisi) — alasan terlambat paling kocak versi Senin
-// Alibinya dibangun sebagai daftar ulah Senin, lalu dirangkai jadi satu kalimat.
-import { mkdirSync as buatFolder, writeFileSync as tulisBerkas } from "node:fs";
-import { join as gabungJalur } from "node:path";
+// Following Snooze Orders
+// Monday's mischief is recorded in a ledger, checked, and exported once.
+import * as fileSystem from "node:fs";
+import * as pathTools from "node:path";
 
-const MAKSIMAL_KARAKTER = 160;
+const ENTRY_LIMIT = { minimum: 1, maximum: 160 } as const;
+const ENTRY_BASENAME = "entry.txt";
+const DEFAULT_OUTPUT_ROOT = "/output";
 
-const ulahSenin = {
-  pembuka: "Monday ate my alarm,",
-  tengah: "hid my keys in yesterday's jeans,",
-  puncak: "and promoted my snooze button to manager",
-  pembelaan: "— I was just following orders.",
-} as const;
+type LedgerStage = "alarm" | "keys" | "promotion" | "defence";
 
-function susunAlibi(ulah: typeof ulahSenin): string {
-  return [ulah.pembuka, ulah.tengah, ulah.puncak, ulah.pembelaan].join(" ");
+interface LedgerEntry {
+  readonly stage: LedgerStage;
+  readonly wording: string;
 }
 
-const alibiFinal = susunAlibi(ulahSenin);
+const MONDAY_LEDGER: readonly LedgerEntry[] = [
+  { stage: "alarm", wording: "Monday ate my alarm," },
+  { stage: "keys", wording: "hid my keys in yesterday's jeans," },
+  { stage: "promotion", wording: "and promoted my snooze button to manager" },
+  { stage: "defence", wording: "— I was just following orders." },
+];
 
-const pelanggaran: string[] = [];
-if (alibiFinal.trim() !== alibiFinal) pelanggaran.push("spasi di tepi");
-if (/[\r\n]/.test(alibiFinal)) pelanggaran.push("mengandung line break");
-if (alibiFinal.length === 0) pelanggaran.push("kosong");
-if (alibiFinal.length > MAKSIMAL_KARAKTER) {
-  pelanggaran.push(`${alibiFinal.length} karakter melewati batas ${MAKSIMAL_KARAKTER}`);
+class EntryValidationError extends Error {
+  readonly issues: readonly string[];
+
+  constructor(issues: readonly string[]) {
+    super(`invalid Monday entry: ${issues.join(" | ")}`);
+    this.name = "EntryValidationError";
+    this.issues = issues;
+  }
 }
-if (pelanggaran.length > 0) throw new Error(`alibi tidak valid: ${pelanggaran.join(", ")}`);
 
-const direktoriKeluaran = process.env.MAKEFUN_OUTPUT_DIR ?? "/output";
-buatFolder(direktoriKeluaran, { recursive: true });
-tulisBerkas(gabungJalur(direktoriKeluaran, "entry.txt"), alibiFinal, "utf8");
-console.log(`alibi ${alibiFinal.length}/${MAKSIMAL_KARAKTER}: ${alibiFinal}`);
+function renderLedger(ledger: readonly LedgerEntry[]): string {
+  const orderedWording: string[] = [];
+  for (const record of ledger) {
+    orderedWording.push(record.wording);
+  }
+  return orderedWording.join(" ");
+}
+
+function collectIssues(text: string): string[] {
+  const issues: string[] = [];
+
+  switch (true) {
+    case text.length < ENTRY_LIMIT.minimum:
+      issues.push("entry is empty");
+      break;
+    case text.length > ENTRY_LIMIT.maximum:
+      issues.push(`entry has ${text.length} characters, limit is ${ENTRY_LIMIT.maximum}`);
+      break;
+    default:
+      break;
+  }
+
+  if (/[\r\n]/.test(text)) {
+    issues.push("entry must occupy exactly one line");
+  }
+  if (text.startsWith(" ") || text.endsWith(" ")) {
+    issues.push("entry must not start or end with a space");
+  }
+
+  return issues;
+}
+
+function exportEntry(text: string): void {
+  const issues = collectIssues(text);
+  if (issues.length !== 0) {
+    throw new EntryValidationError(issues);
+  }
+
+  const outputRoot = process.env.MAKEFUN_OUTPUT_DIR ?? DEFAULT_OUTPUT_ROOT;
+  fileSystem.mkdirSync(outputRoot, { recursive: true });
+  const targetPath = pathTools.join(outputRoot, ENTRY_BASENAME);
+  fileSystem.writeFileSync(targetPath, text, "utf8");
+}
+
+const renderedEntry = renderLedger(MONDAY_LEDGER);
+exportEntry(renderedEntry);
+console.log(`${renderedEntry} [${renderedEntry.length} characters]`);
